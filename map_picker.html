@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+  <title>Manzil tanlash</title>
+
+  <!-- Telegram Web App SDK -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+  <!-- Leaflet xarita -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--tg-theme-bg-color, #fff);
+      color: var(--tg-theme-text-color, #000);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── SEARCH BAR ── */
+    #search-bar {
+      position: relative;
+      z-index: 1000;
+      background: var(--tg-theme-bg-color, #fff);
+      padding: 10px 12px 6px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+    }
+
+    #search-input {
+      flex: 1;
+      padding: 9px 14px;
+      border: 1.5px solid var(--tg-theme-hint-color, #ccc);
+      border-radius: 20px;
+      font-size: 15px;
+      background: var(--tg-theme-secondary-bg-color, #f4f4f4);
+      color: var(--tg-theme-text-color, #000);
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    #search-input:focus { border-color: var(--tg-theme-button-color, #2481cc); }
+
+    #search-btn {
+      width: 38px; height: 38px;
+      border-radius: 50%;
+      border: none;
+      background: var(--tg-theme-button-color, #2481cc);
+      color: var(--tg-theme-button-text-color, #fff);
+      font-size: 17px;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+
+    /* ── XARITA ── */
+    #map {
+      flex: 1;
+      width: 100%;
+      position: relative;
+    }
+
+    /* ── MARKAZIY BELGI (crosshair) ── */
+    #crosshair {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -100%);
+      z-index: 999;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    #crosshair .pin {
+      width: 32px; height: 32px;
+      background: var(--tg-theme-button-color, #2481cc);
+      border: 3px solid #fff;
+      border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg);
+      box-shadow: 0 3px 10px rgba(0,0,0,0.3);
+    }
+    #crosshair .shadow {
+      width: 10px; height: 4px;
+      background: rgba(0,0,0,0.25);
+      border-radius: 50%;
+      margin-top: 2px;
+    }
+
+    /* ── MANZIL PANELI ── */
+    #address-panel {
+      position: absolute;
+      bottom: 80px; left: 12px; right: 12px;
+      z-index: 1000;
+      background: var(--tg-theme-bg-color, #fff);
+      border-radius: 14px;
+      padding: 12px 16px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.18);
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      min-height: 56px;
+    }
+    #address-panel .icon { font-size: 22px; margin-top: 1px; }
+    #address-text {
+      flex: 1;
+      font-size: 14px;
+      line-height: 1.4;
+      color: var(--tg-theme-text-color, #000);
+    }
+    #address-text .loading { color: var(--tg-theme-hint-color, #aaa); }
+
+    /* ── TASDIQLASH TUGMASI ── */
+    #confirm-btn {
+      position: absolute;
+      bottom: 16px; left: 12px; right: 12px;
+      z-index: 1000;
+      padding: 14px;
+      background: var(--tg-theme-button-color, #2481cc);
+      color: var(--tg-theme-button-text-color, #fff);
+      border: none;
+      border-radius: 14px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      letter-spacing: 0.3px;
+      transition: opacity 0.15s, transform 0.1s;
+      box-shadow: 0 4px 14px rgba(36,129,204,0.4);
+    }
+    #confirm-btn:active { opacity: 0.85; transform: scale(0.98); }
+    #confirm-btn:disabled { opacity: 0.5; cursor: default; transform: none; }
+
+    /* ── GPS TUGMASI ── */
+    #gps-btn {
+      position: absolute;
+      top: 12px; right: 12px;
+      z-index: 1000;
+      width: 40px; height: 40px;
+      background: var(--tg-theme-bg-color, #fff);
+      border: none;
+      border-radius: 10px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+      font-size: 20px;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+
+    /* ── SEARCH NATIJALAR ── */
+    #results {
+      position: absolute;
+      top: 60px; left: 12px; right: 12px;
+      z-index: 2000;
+      background: var(--tg-theme-bg-color, #fff);
+      border-radius: 12px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.18);
+      max-height: 220px;
+      overflow-y: auto;
+      display: none;
+    }
+    .result-item {
+      padding: 11px 15px;
+      border-bottom: 1px solid var(--tg-theme-secondary-bg-color, #f0f0f0);
+      cursor: pointer;
+      font-size: 14px;
+      line-height: 1.35;
+    }
+    .result-item:last-child { border-bottom: none; }
+    .result-item:active { background: var(--tg-theme-secondary-bg-color, #f0f0f0); }
+    .result-item .name { font-weight: 600; }
+    .result-item .addr { color: var(--tg-theme-hint-color, #888); font-size: 12px; }
+  </style>
+</head>
+<body>
+
+<!-- Qidiruv paneli -->
+<div id="search-bar">
+  <input id="search-input" type="text" placeholder="Manzil qidiring..." autocomplete="off"/>
+  <button id="search-btn" onclick="searchAddress()">🔍</button>
+</div>
+
+<!-- Qidiruv natijalari -->
+<div id="results"></div>
+
+<!-- Xarita -->
+<div id="map">
+  <!-- Markaziy pin -->
+  <div id="crosshair">
+    <div class="pin"></div>
+    <div class="shadow"></div>
+  </div>
+
+  <!-- GPS tugmasi -->
+  <button id="gps-btn" onclick="goToGPS()" title="Joylashuvim">📍</button>
+</div>
+
+<!-- Manzil paneli -->
+<div id="address-panel">
+  <div class="icon">🎯</div>
+  <div id="address-text"><span class="loading">Xaritani suring...</span></div>
+</div>
+
+<!-- Tasdiqlash tugmasi -->
+<button id="confirm-btn" disabled onclick="confirm()">✅ Ushbu joyni tanlash</button>
+
+<script>
+  // ── Telegram Web App init ──
+  const tg = window.Telegram.WebApp;
+  tg.expand();
+  tg.ready();
+
+  // ── Tashkent markazi ──
+  const DEFAULT_LAT = 41.2995;
+  const DEFAULT_LNG = 69.2401;
+  const DEFAULT_ZOOM = 13;
+
+  let currentLat = DEFAULT_LAT;
+  let currentLng = DEFAULT_LNG;
+  let geocodeTimer = null;
+  let isMoving = false;
+
+  // ── Leaflet xarita ──
+  const map = L.map('map', {
+    zoomControl: false,
+    attributionControl: false,
+  }).setView([DEFAULT_LAT, DEFAULT_LNG], DEFAULT_ZOOM);
+
+  // Yandex Maps tiles (ochiq, API key shart emas)
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+  }).addTo(map);
+
+  // Zoom tugmalari — o'ng pastga
+  L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+  // ── Xarita harakatlanish hodisalari ──
+  map.on('movestart', () => {
+    isMoving = true;
+    document.getElementById('address-text').innerHTML = '<span class="loading">...</span>';
+    document.getElementById('confirm-btn').disabled = true;
+    clearTimeout(geocodeTimer);
+  });
+
+  map.on('moveend', () => {
+    isMoving = false;
+    const center = map.getCenter();
+    currentLat = center.lat;
+    currentLng = center.lng;
+    // 500ms kutib reverse geocode qilamiz (API ni ortiqcha chaqirmaslik uchun)
+    geocodeTimer = setTimeout(() => reverseGeocode(currentLat, currentLng), 500);
+  });
+
+  // ── Reverse Geocoding (Nominatim — bepul, API key yo'q) ──
+  async function reverseGeocode(lat, lng) {
+    try {
+      const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=uz,ru`;
+      const resp = await fetch(url, { headers: { 'Accept-Language': 'uz,ru,en' } });
+      const data = await resp.json();
+
+      const addr = data.address || {};
+      const parts = [];
+      if (addr.road || addr.pedestrian) parts.push(addr.road || addr.pedestrian);
+      if (addr.house_number) parts[0] = (parts[0] || '') + ', ' + addr.house_number;
+      if (addr.neighbourhood || addr.suburb) parts.push(addr.neighbourhood || addr.suburb);
+      if (addr.city || addr.town || addr.village) parts.push(addr.city || addr.town || addr.village);
+
+      const display = parts.length ? parts.join(' • ') : (data.display_name || 'Noma\'lum manzil');
+      document.getElementById('address-text').textContent = display;
+      document.getElementById('confirm-btn').disabled = false;
+    } catch (e) {
+      const coords = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+      document.getElementById('address-text').textContent = coords;
+      document.getElementById('confirm-btn').disabled = false;
+    }
+  }
+
+  // ── Manzil qidirish (Nominatim) ──
+  let searchTimer = null;
+  document.getElementById('search-input').addEventListener('input', function() {
+    clearTimeout(searchTimer);
+    const q = this.value.trim();
+    if (q.length < 3) { hideResults(); return; }
+    searchTimer = setTimeout(() => searchAddress(q), 600);
+  });
+
+  async function searchAddress(q) {
+    q = q || document.getElementById('search-input').value.trim();
+    if (!q || q.length < 2) return;
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=5&accept-language=uz,ru&viewbox=55.9,41.9,75.5,37.2&bounded=0&countrycodes=uz`;
+      const resp = await fetch(url);
+      const data = await resp.json();
+      showResults(data);
+    } catch(e) { hideResults(); }
+  }
+
+  function showResults(items) {
+    const box = document.getElementById('results');
+    if (!items || !items.length) { hideResults(); return; }
+    box.innerHTML = items.map(item => {
+      const name = item.name || item.display_name.split(',')[0];
+      const addr = item.display_name;
+      return `<div class="result-item" onclick="selectResult(${item.lat}, ${item.lon})">
+        <div class="name">📍 ${name}</div>
+        <div class="addr">${addr}</div>
+      </div>`;
+    }).join('');
+    box.style.display = 'block';
+  }
+
+  function hideResults() {
+    document.getElementById('results').style.display = 'none';
+  }
+
+  function selectResult(lat, lng) {
+    hideResults();
+    document.getElementById('search-input').blur();
+    map.setView([lat, lng], 16, { animate: true });
+  }
+
+  // ── GPS joylashuv ──
+  function goToGPS() {
+    if (!navigator.geolocation) { alert("GPS mavjud emas"); return; }
+    navigator.geolocation.getCurrentPosition(
+      pos => map.setView([pos.coords.latitude, pos.coords.longitude], 16, { animate: true }),
+      err => alert("Joylashuvni aniqlashda xato")
+    );
+  }
+
+  // ── Tasdiqlash ──
+  function confirm() {
+    const address = document.getElementById('address-text').textContent;
+    const data = {
+      lat: parseFloat(currentLat.toFixed(7)),
+      lng: parseFloat(currentLng.toFixed(7)),
+      address: address,
+    };
+    tg.sendData(JSON.stringify(data));
+    tg.close();
+  }
+
+  // ── Klaviatura yopilganda xaritani qayta o'lchamlash ──
+  window.addEventListener('resize', () => map.invalidateSize());
+
+  // ── Tashqaridagi click → natijalrni yashirish ──
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#search-bar') && !e.target.closest('#results')) {
+      hideResults();
+    }
+  });
+
+  // ── Boshlang'ich manzilni yuklash ──
+  setTimeout(() => reverseGeocode(DEFAULT_LAT, DEFAULT_LNG), 800);
+</script>
+</body>
+</html>
